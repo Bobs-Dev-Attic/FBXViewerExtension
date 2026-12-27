@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FBX Viewer</title>
+  <link rel="icon" href="icons/icon32.png">
+  <link rel="stylesheet" href="viewer.css">
+  <script type="module" src="viewer.js"></script>
+</head>
+<body>
+  <header>
+    <button id="open" class="primary">Open file</button>
+    <button id="open-folder" title="Open a folder that holds a model and its textures">Open folder</button>
+    <h1 id="name">FBX Viewer</h1>
+    <select id="model-select" aria-label="Model" hidden></select>
+    <div class="needs-model group">
+      <button id="frame" title="Reset view (F)">Reset view</button>
+      <button id="tip" title="Turn the model a quarter turn if it is lying on its side">Tip 90°</button>
+      <button id="screenshot" title="Save the current view as a PNG image">Save image</button>
+    </div>
+    <button id="theme" title="Switch between a light and a dark background">Light</button>
+    <button id="toggle-panel" class="needs-model" aria-controls="panel" aria-expanded="true">Details</button>
+  </header>
+
+  <main>
+    <div id="viewport">
+      <canvas id="canvas" tabindex="0" aria-label="3D view. Drag to rotate, scroll to zoom, right-drag to pan."></canvas>
+
+      <section id="welcome">
+        <div class="card">
+          <img src="icons/icon128.png" width="72" height="72" alt="">
+          <h2>Drop an FBX file here</h2>
+          <p>Include its texture images, or drop the whole folder or a .zip, to see the model with its materials.</p>
+          <p class="quiet">You can also right-click a link to an .fbx file and choose “Open in FBX Viewer”. Files stay on your computer.</p>
+        </div>
+      </section>
+
+      <section id="message" role="alert" hidden>
+        <div class="card">
+          <h2 id="message-title"></h2>
+          <p id="message-text"></p>
+          <div class="group">
+            <button id="message-action" class="primary" hidden></button>
+            <button id="message-close">Close</button>
+          </div>
+        </div>
+      </section>
+
+      <div id="busy" role="status" hidden><span class="spinner"></span><span id="busy-text"></span></div>
+      <div id="drop-hint" hidden>Drop to open</div>
+    </div>
+
+    <aside id="panel" class="needs-model" aria-label="Model details">
+      <section>
+        <h2>View</h2>
+        <label class="row">Shading
+          <select id="mode">
+            <option value="textured">Materials</option>
+            <option value="solid">Solid</option>
+            <option value="wireframe">Wireframe</option>
+            <option value="normals">Normals</option>
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" data-view="grid" checked> Grid</label>
+        <label class="check"><input type="checkbox" data-view="doubleSided" checked> Show both sides of faces</label>
+        <label class="check"><input type="checkbox" data-view="autoRotate"> Auto-rotate</label>
+        <label class="check" id="skeleton-row"><input type="checkbox" data-view="skeleton"> Skeleton</label>
+        <label class="check" id="lights-row"><input type="checkbox" data-view="fileLights"> Lights from the file</label>
+      </section>
+      <section>
+        <h2>Model</h2>
+        <dl id="stats"></dl>
+      </section>
+      <section id="missing" hidden>
+        <h2>Missing textures</h2>
+        <p>Drop these images onto the view to apply them.</p>
+        <ul id="missing-list"></ul>
+      </section>
+      <section>
+        <h2>Objects</h2>
+        <ul id="tree"></ul>
+      </section>
+    </aside>
+  </main>
+
+  <footer id="player" hidden>
+    <button id="play" title="Play or pause (Space)">Pause</button>
+    <select id="clip" aria-label="Animation"></select>
+    <input id="scrub" type="range" min="0" step="any" value="0" aria-label="Animation time">
+    <output id="time"></output>
+    <select id="speed" aria-label="Playback speed">
+      <option value="0.25">0.25×</option>
+      <option value="0.5">0.5×</option>
+      <option value="1" selected>1×</option>
+      <option value="2">2×</option>
+    </select>
+    <label class="check"><input id="loop" type="checkbox" checked> Loop</label>
+  </footer>
+
+  <input id="file-input" type="file" multiple hidden accept=".fbx,.zip,.png,.jpg,.jpeg,.webp,.bmp,.gif,.avif,.tga">
+  <input id="folder-input" type="file" webkitdirectory hidden>
+</body>
+</html>

@@ -17,11 +17,16 @@ Drag to rotate, scroll to zoom, right-drag to pan. `F` resets the view and `Spac
 
 The viewer shows materials, solid, wireframe or normals, plays animations, displays the skeleton, lists the objects and model statistics, and saves the view as a PNG. If textures are missing it names them; drop the images in to apply them.
 
+### Rigs
+
+The **Rig** section says whether the file is rigged and lists problems such as vertices that follow no bone. Its buttons (or the `R` key) switch between the model, the skeleton inside a see-through model, and the skin weights. Choose a bone, there or under **Objects**, to see how strongly it pulls each part of the mesh. Blend shapes get a slider each, and the **UV checker** shading shows how textures are laid out.
+
 ## Limits
 
 - FBX 7.0 (2011) or newer, text or binary. Older files need converting first.
 - Textures: PNG, JPEG, WebP, BMP, GIF, AVIF and TGA. For a PSD, TIFF or DDS texture, supply an image with the same name in one of those formats.
 - Materials are approximated; shaders specific to Maya, 3ds Max and similar are not reproduced.
+- Up to four bones per vertex are used; the rig check says when a file has more.
 - Browsers do not let extensions open `.fbx` files on double-click, so use the toolbar icon.
 
 ## Develop
@@ -41,6 +46,7 @@ npm test          # browser tests are skipped unless Playwright is installed
 | `src/background.js` | Toolbar button and right-click menu |
 | `src/viewer.js` | The viewer page: opening files, panel, playback |
 | `src/stage.js` | 3D scene, camera and view modes |
+| `src/rig.js` | Rig check and skin weight colours |
 | `src/load.js` | Downloading, FBX parsing and finding textures |
 | `src/files.js` | File and URL helpers |
 

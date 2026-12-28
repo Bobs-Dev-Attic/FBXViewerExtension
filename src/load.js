@@ -1,6 +1,7 @@
 import { Loader, LoadingManager, Texture } from 'three';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { TGALoader } from 'three/examples/jsm/loaders/TGALoader.js';
+import { recordRigProblems } from './rig.js';
 import { assertReadable, findTexture, lfsUrl, remoteTextureUrls, sniff } from './files.js';
 
 /** The browser blocked a cross-site download; host permission may fix it. */
@@ -148,13 +149,14 @@ export async function parseModel({ buffer, files, baseUrl }, signal) {
   manager.addHandler(/^/, textures);
 
   let model;
+  let tooManyWeights;
   try {
-    model = new FBXLoader(manager).parse(buffer, '');
+    ({ model, tooManyWeights } = recordRigProblems(() => new FBXLoader(manager).parse(buffer, '')));
   } catch (error) {
     console.error(error);
     throw new Error('This FBX file is damaged or uses a feature the viewer does not support.', { cause: error });
   }
   await textures.settled();
   dropEmptyMaps(model);
-  return { model, format, missingTextures: [...textures.missing].sort() };
+  return { model, format, tooManyWeights, missingTextures: [...textures.missing].sort() };
 }

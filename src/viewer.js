@@ -2,6 +2,7 @@ import { unzipSync } from 'fflate';
 import { Vector3 } from 'three';
 import { fileNameFromUrl, isFbx, isImage, isZip, toDownloadUrl } from './files.js';
 import { AccessError, downloadModel, parseModel, requestAccess } from './load.js';
+import { inspectRig, sameBone } from './rig.js';
 import { Stage } from './stage.js';
 
 const $ = (id) => document.getElementById(id);
@@ -205,7 +206,7 @@ function formatLength(cm) {
     : `${(cm * 10).toLocaleString(undefined, { maximumFractionDigits: 2 })} mm`;
 }
 
-function updateUi(source, { model, format, missingTextures }, features) {
+function updateUi(source, { model, format, missingTextures, tooManyWeights }, features) {
   document.body.classList.add('has-model');
   $('name').textContent = source.name;
   $('name').title = source.baseUrl ?? source.path ?? source.name;
@@ -214,17 +215,14 @@ function updateUi(source, { model, format, missingTextures }, features) {
   $('lights-row').hidden = !features.hasLights;
 
   // Without geometry the skeleton is the only thing to look at.
-  const skeletonBox = $('skeleton-row').querySelector('input');
-  if (features.hasBones && !features.hasMeshes) skeletonBox.checked = true;
-  stage.setView({ skeleton: skeletonBox.checked });
+  if (features.hasBones && !features.hasMeshes) skeletonBox().checked = true;
+  stage.setView({ skeleton: skeletonBox().checked });
 
   let triangles = 0;
   let vertices = 0;
   let meshes = 0;
-  let bones = 0;
   const materials = new Set();
   model.traverse((o) => {
-    if (o.isBone) bones++;
     if (!o.isMesh) return;
     meshes++;
     const { position } = o.geometry.attributes;
@@ -233,6 +231,8 @@ function updateUi(source, { model, format, missingTextures }, features) {
     triangles += (o.geometry.index?.count ?? position?.count ?? 0) / 3;
     for (const m of [o.material].flat()) materials.add(m);
   });
+  const rig = inspectRig(model);
+  const bones = rig.bones.length;
   const unit = model.userData.unitScaleFactor ?? 1;
   const size = stage.bounds.getSize(new Vector3()).multiplyScalar(unit);
   const stats = {
@@ -264,6 +264,7 @@ function updateUi(source, { model, format, missingTextures }, features) {
   }));
 
   $('tree').replaceChildren(treeNode(model, true));
+  setupRig(rig, tooManyWeights);
   updateChoices();
   setupPlayer(model.animations);
 }
@@ -327,9 +328,112 @@ function treeNode(object, open = false) {
     document.querySelector('.node.selected')?.classList.remove('selected');
     row.classList.toggle('selected', !wasSelected);
     stage.select(wasSelected ? null : object);
+    if (object.isBone) {
+      const index = wasSelected ? -1 : rigBones.findIndex((bone) => sameBone(bone, object));
+      $('bone').value = String(index);
+      stage.setWeightBone(rigBones[index] ?? null);
+      updateRigView();
+    }
   };
   label.ondblclick = () => stage.frame(object);
   return item;
+}
+
+// ---------- Rig ----------
+
+let rigBones = [];
+let rigShapes = [];
+
+const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+
+/** @returns {[string, 'ok' | 'warn' | 'note'][]} */
+function rigFindings(rig, tooManyWeights) {
+  const { bones, skinned, attached, meshes, shapes } = rig;
+  if (!bones.length && !skinned) {
+    return [[shapes.length ? 'No skeleton, only blend shapes.' : 'This file has no rig.', 'note']];
+  }
+  const found = [[`${plural(bones.length, 'bone')} in the skeleton`, bones.length ? 'ok' : 'warn']];
+  if (skinned) {
+    found.push([`${skinned} of ${plural(meshes, 'mesh', 'meshes')} skinned to it`, 'ok']);
+    found.push(rig.unweighted
+      ? [`${plural(rig.unweighted, 'vertex follows', 'vertices follow')} no bone (magenta in the skin weights view)`, 'warn']
+      : ['Every skinned vertex follows a bone', 'ok']);
+    found.push(tooManyWeights
+      ? ['Some vertices follow more than 4 bones. Only the 4 strongest are used here, so bending may look slightly different.', 'warn']
+      : [`At most ${plural(rig.maxInfluences, 'bone')} per vertex`, 'ok']);
+    if (rig.unusedBones.length) {
+      const names = rig.unusedBones.slice(0, 5).join(', ');
+      const more = rig.unusedBones.length > 5 ? '…' : '';
+      found.push([`${plural(rig.unusedBones.length, 'bone moves', 'bones move')} no vertices: ${names}${more}. ${tooManyWeights ? 'Their weights may be among those left out.' : 'Normal for roots and end markers.'}`, 'note']);
+    }
+  } else if (meshes && !attached) {
+    found.push(['No mesh is attached to the skeleton', 'warn']);
+  }
+  if (attached) found.push([`${plural(attached, 'mesh', 'meshes')} attached directly to a bone`, 'note']);
+  return found;
+}
+
+function setupRig(rig, tooManyWeights) {
+  rigBones = rig.bones;
+  rigShapes = rig.shapes;
+  $('rig-tools').hidden = !rigBones.length;
+  document.querySelector('[data-rig=weights]').disabled = !rig.skinned;
+  $('bone').replaceChildren(new Option('All bones', -1), ...rigBones.map((bone, i) => new Option(bone.name || `Bone ${i + 1}`, i)));
+  $('rig-report').replaceChildren(...rigFindings(rig, tooManyWeights).map(([text, kind]) => {
+    const li = document.createElement('li');
+    li.className = kind;
+    li.textContent = text;
+    return li;
+  }));
+
+  $('shapes').hidden = !rigShapes.length;
+  $('shape-list').replaceChildren(...rigShapes.map((shape) => {
+    const row = document.createElement('label');
+    row.className = 'shape';
+    const name = document.createElement('span');
+    name.textContent = name.title = shape.name;
+    shape.input = Object.assign(document.createElement('input'), { type: 'range', min: 0, max: 1, step: 0.01 });
+    shape.input.oninput = () => setShape(shape, Number(shape.input.value));
+    row.append(name, shape.input);
+    return row;
+  }));
+  syncShapes();
+  updateRigView();
+}
+
+function setShape({ targets }, value) {
+  for (const { mesh, index } of targets) mesh.morphTargetInfluences[index] = value;
+}
+
+/** Animations drive blend shapes too, so the sliders follow what is on screen. */
+function syncShapes() {
+  for (const { input, targets: [{ mesh, index }] } of rigShapes) input.value = mesh.morphTargetInfluences[index];
+}
+
+const skeletonBox = () => document.querySelector('[data-view=skeleton]');
+
+function currentRigView() {
+  if ($('mode').value === 'weights') return 'weights';
+  return skeletonBox().checked ? 'skeleton' : 'model';
+}
+
+function setRigView(view) {
+  $('mode').value = { model: 'textured', skeleton: 'xray', weights: 'weights' }[view];
+  skeletonBox().checked = view === 'skeleton';
+  stage.setView({ mode: $('mode').value, skeleton: skeletonBox().checked });
+  updateRigView();
+}
+
+function nextRigView() {
+  const buttons = [...document.querySelectorAll('[data-rig]')].filter((button) => !button.disabled);
+  const at = buttons.findIndex((button) => button.dataset.rig === currentRigView());
+  setRigView(buttons[(at + 1) % buttons.length].dataset.rig);
+}
+
+function updateRigView() {
+  const view = currentRigView();
+  for (const button of document.querySelectorAll('[data-rig]')) button.ariaPressed = String(button.dataset.rig === view);
+  $('legend').hidden = view !== 'weights' || $('bone').value === '-1';
 }
 
 // ---------- Animation ----------
@@ -356,6 +460,7 @@ function selectClip(value) {
 
 function updatePlayer() {
   const { action, playing } = stage;
+  syncShapes();
   $('play').textContent = playing ? 'Pause' : 'Play';
   $('scrub').value = action?.time ?? 0;
   $('time').textContent = action ? `${action.time.toFixed(2)} / ${action.getClip().duration.toFixed(2)} s` : '';
@@ -410,10 +515,28 @@ function wire() {
     const closed = document.body.classList.toggle('panel-closed');
     $('toggle-panel').ariaExpanded = String(!closed);
   };
-  $('mode').onchange = ({ target }) => stage.setView({ mode: target.value });
+  $('mode').onchange = ({ target }) => {
+    stage.setView({ mode: target.value });
+    updateRigView();
+  };
   for (const box of document.querySelectorAll('[data-view]')) {
-    box.onchange = () => stage.setView({ [box.dataset.view]: box.checked });
+    box.onchange = () => {
+      stage.setView({ [box.dataset.view]: box.checked });
+      updateRigView();
+    };
   }
+  for (const button of document.querySelectorAll('[data-rig]')) button.onclick = () => setRigView(button.dataset.rig);
+  $('bone').onchange = ({ target }) => {
+    const bone = rigBones[target.value] ?? null;
+    document.querySelector('.node.selected')?.classList.remove('selected');
+    stage.select(bone);
+    stage.setWeightBone(bone);
+    updateRigView();
+  };
+  $('shapes-reset').onclick = () => {
+    for (const shape of rigShapes) setShape(shape, 0);
+    syncShapes();
+  };
 
   $('play').onclick = togglePlay;
   $('clip').onchange = ({ target }) => selectClip(target.value);
@@ -433,6 +556,8 @@ function wire() {
       togglePlay();
     } else if (event.key.toLowerCase() === 'f') {
       stage.frame();
+    } else if (event.key.toLowerCase() === 'r' && rigBones.length) {
+      nextRigView();
     }
   });
 

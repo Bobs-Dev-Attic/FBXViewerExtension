@@ -168,3 +168,26 @@ main { flex: 1; display: flex; min-height: 0; }
   main { position: relative; }
 }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+
+.segments { display: flex; margin-bottom: 10px; }
+.segments button { flex: 1; padding: 0 4px; border-radius: 0; margin-left: -1px; }
+.segments button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+.segments button:last-child { border-radius: 0 6px 6px 0; }
+.segments [aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+#bone { width: 190px; }
+#legend .ramp {
+  height: 8px;
+  margin-bottom: 4px;
+  border-radius: 4px;
+  background: linear-gradient(to right, #3a4150 6%, #00f 6%, #0ff, #0f0, #ff0, #f00);
+}
+#rig-report { list-style: none; display: grid; gap: 6px; }
+#rig-report li { padding-left: 18px; position: relative; overflow-wrap: anywhere; }
+#rig-report li::before { position: absolute; left: 0; content: '·'; font-weight: 700; }
+#rig-report .ok::before { content: '✓'; }
+#rig-report .warn { color: var(--warn); }
+#rig-report .warn::before { content: '!'; }
+#shapes .row h2 { margin: 0; }
+.shape { display: grid; grid-template-columns: 1fr 110px; gap: 8px; align-items: center; padding: 2px 0; }
+.shape span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shape input { width: 100%; margin: 0; }

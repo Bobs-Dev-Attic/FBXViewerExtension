@@ -215,6 +215,71 @@ test('skinned animation plays, pauses, scrubs and can be switched off', { skip }
   await page.waitForFunction(() => document.querySelector('#play').textContent === 'Pause' && Number(document.querySelector('#scrub').value) < 1);
 });
 
+test('rig check and skin weights', { skip }, async () => {
+  await openPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const report = () => page.locator('#rig-report').innerText();
+  await open(fixture('arm.fbx'));
+  await loaded('arm.fbx');
+  assert.match(await report(), /Every skinned vertex follows a bone/);
+  assert.match(await report(), /1 of 1 mesh skinned/);
+  await page.click('#play');
+  await page.click('[data-rig=skeleton]');
+  assert.ok(await page.locator('[data-view=skeleton]').isChecked());
+  await page.waitForTimeout(150);
+  await keep('rig-skeleton');
+  await page.click('[data-rig=weights]');
+  await page.waitForTimeout(150);
+  await keep('rig-weights-all');
+  await page.selectOption('#bone', { label: 'Upper' });
+  await page.waitForTimeout(150);
+  await keep('rig-weights-upper');
+  const upper = (await page.locator('#canvas').screenshot()).toString('base64');
+  await page.selectOption('#bone', { label: 'Lower' });
+  await page.waitForTimeout(150);
+  const changed = await difference((await page.locator('#canvas').screenshot()).toString('base64'), upper);
+  assert.ok(changed > 5000, `weights follow the chosen bone (${changed} pixels changed)`);
+  await page.locator('#canvas').press('r');
+  assert.equal(await page.locator('#mode').inputValue(), 'textured');
+
+  await open(fixture('cube.fbx'));
+  await loaded('cube.fbx');
+  assert.match(await report(), /no rig/);
+  assert.ok(await page.locator('#rig-tools').isHidden());
+  assert.deepEqual(errors, []);
+});
+
+test('rig problems, blend shapes and the file\'s own vertex colours', { skip }, async () => {
+  await openPage();
+  await open(fixture('rig-problems.fbx'));
+  await loaded('rig-problems.fbx');
+  const report = await page.locator('#rig-report').innerText();
+  assert.match(report, /1 vertex follows no bone/);
+  assert.match(report, /more than 4 bones/);
+  assert.match(report, /B5/);
+
+  const picture = async () => {
+    await page.waitForTimeout(200);
+    return (await page.locator('#canvas').screenshot()).toString('base64');
+  };
+  const before = await picture();
+  await page.click('[data-rig=weights]');
+  assert.ok(await difference(await picture(), before) > 5000);
+  await keep('rig-problems');
+  await page.selectOption('#mode', 'uv');
+  await page.waitForTimeout(150);
+  await keep('uv');
+  await page.click('[data-rig=model]');
+  assert.ok(await difference(await picture(), before) < 100, 'original colours return');
+
+  await page.locator('.shape input').fill('1');
+  assert.ok(await difference(await picture(), before) > 2000, 'the shape moves the mesh');
+  await keep('shape');
+  await page.click('#shapes-reset');
+  assert.ok(await difference(await picture(), before) < 100, 'reset');
+});
+
 test('view options, object tree and image export', { skip }, async () => {
   await openPage();
   const errors = [];

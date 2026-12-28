@@ -60,6 +60,9 @@
             <option value="solid">Solid</option>
             <option value="wireframe">Wireframe</option>
             <option value="normals">Normals</option>
+            <option value="xray">See-through</option>
+            <option value="weights">Skin weights</option>
+            <option value="uv">UV checker</option>
           </select>
         </label>
         <label class="check"><input type="checkbox" data-view="grid" checked> Grid</label>
@@ -68,9 +71,29 @@
         <label class="check" id="skeleton-row"><input type="checkbox" data-view="skeleton"> Skeleton</label>
         <label class="check" id="lights-row"><input type="checkbox" data-view="fileLights"> Lights from the file</label>
       </section>
+      <section id="rig">
+        <h2>Rig</h2>
+        <div id="rig-tools">
+          <div id="rig-view" class="segments" role="group" aria-label="Rig view" title="Press R to switch">
+            <button data-rig="model">Model</button>
+            <button data-rig="skeleton">Skeleton</button>
+            <button data-rig="weights">Skin weights</button>
+          </div>
+          <label class="row">Bone <select id="bone"></select></label>
+          <div id="legend" hidden>
+            <div class="ramp"></div>
+            <div class="row quiet"><span>No influence</span><span>Full</span></div>
+          </div>
+        </div>
+        <ul id="rig-report"></ul>
+      </section>
       <section>
         <h2>Model</h2>
         <dl id="stats"></dl>
+      </section>
+      <section id="shapes" hidden>
+        <div class="row"><h2>Blend shapes</h2><button id="shapes-reset">Reset</button></div>
+        <div id="shape-list"></div>
       </section>
       <section id="missing" hidden>
         <h2>Missing textures</h2>

@@ -1,14 +1,38 @@
 import {
-  AnimationMixer, Box3, Box3Helper, Color, DirectionalLight, DoubleSide, GridHelper, Group,
-  HemisphereLight, LoopOnce, LoopRepeat, MeshNormalMaterial, MeshStandardMaterial,
-  PerspectiveCamera, Scene, SkeletonHelper, Vector3, WebGLRenderer,
+  AnimationMixer, Box3, Box3Helper, CanvasTexture, Color, DirectionalLight, DoubleSide, GridHelper, Group,
+  HemisphereLight, LoopOnce, LoopRepeat, Mesh, MeshBasicMaterial, MeshNormalMaterial, MeshStandardMaterial,
+  PerspectiveCamera, RepeatWrapping, Scene, SkeletonHelper, SphereGeometry, SRGBColorSpace, Vector3, WebGLRenderer,
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { weightColours } from './rig.js';
 
 const THEMES = {
   dark: { background: '#1b1e24', gridMain: '#5a6270', grid: '#343a45' },
   light: { background: '#eef0f3', gridMain: '#98a1b0', grid: '#cfd4dc' },
 };
+
+function checkerTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 512;
+  const g = canvas.getContext('2d');
+  g.font = 'bold 26px sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  for (let y = 0; y < 8; y++) {
+    for (let x = 0; x < 8; x++) {
+      g.fillStyle = `hsl(${x * 45} 55% ${(x + y) % 2 ? 78 : 45}%)`;
+      g.fillRect(x * 64, y * 64, 64, 64);
+      // Labels make stretched and mirrored areas easy to spot.
+      g.fillStyle = (x + y) % 2 ? '#222' : '#fff';
+      g.fillText('ABCDEFGH'[y] + (x + 1), x * 64 + 32, y * 64 + 32);
+    }
+  }
+  const texture = new CanvasTexture(canvas);
+  texture.wrapS = texture.wrapT = RepeatWrapping;
+  texture.colorSpace = SRGBColorSpace;
+  texture.anisotropy = 8;
+  return texture;
+}
 
 function disposeMaterial(material) {
   for (const value of Object.values(material)) if (value?.isTexture) value.dispose();
@@ -34,6 +58,11 @@ export class Stage {
   #clay = new MeshStandardMaterial({ color: '#b9bec7', roughness: 0.75, side: DoubleSide });
   #normals = new MeshNormalMaterial({ side: DoubleSide });
   #wire = new MeshStandardMaterial({ color: '#5b9dff', wireframe: true });
+  #xray = new MeshStandardMaterial({ color: '#8fa3c0', transparent: true, opacity: 0.3, depthWrite: false, side: DoubleSide });
+  #weights = new MeshStandardMaterial({ vertexColors: true, roughness: 1, side: DoubleSide });
+  #uv = new MeshStandardMaterial({ map: checkerTexture(), roughness: 1, side: DoubleSide });
+  #weightBone = null;
+  #joint = new Mesh(new SphereGeometry(1, 16, 12), new MeshBasicMaterial({ color: '#ffb347', depthTest: false, transparent: true }));
   #meshes = [];
   #lights = [];
   #skeleton = null;
@@ -53,8 +82,9 @@ export class Stage {
     key.position.set(1, 1.5, 1);
     this.camera.add(key, key.target);
     key.target.position.set(0, 0, -1);
-    this.#highlight.visible = false;
-    this.scene.add(this.camera, this.pivot, new HemisphereLight('#ffffff', '#8a8f99', 2.4), this.#highlight);
+    this.#highlight.visible = this.#joint.visible = false;
+    this.#joint.renderOrder = 10;
+    this.scene.add(this.camera, this.pivot, new HemisphereLight('#ffffff', '#8a8f99', 2.4), this.#highlight, this.#joint);
 
     new ResizeObserver(() => this.#resize()).observe(canvas.parentElement);
     this.#resize();
@@ -81,7 +111,10 @@ export class Stage {
   }
 
   #render() {
-    if (this.#selected) {
+    if (this.#selected?.isBone) {
+      this.#selected.getWorldPosition(this.#joint.position);
+      this.#joint.scale.setScalar(this.radius * 0.02);
+    } else if (this.#selected) {
       this.#highlight.box.copy(this.#boundsOf(this.#selected));
     }
     // Fit the depth range to the view: models range from millimetres to kilometres.
@@ -99,6 +132,7 @@ export class Stage {
     this.mixer = this.action = null;
     this.playing = false;
     this.select(null);
+    this.#weightBone = null;
     this.#skeleton?.dispose();
     this.#skeleton?.removeFromParent();
     this.#skeleton = null;
@@ -135,7 +169,7 @@ export class Stage {
       this.playing = false;
       this.onTick?.();
     });
-    this.setView({});
+    this.setView({ mode: this.#view.mode });
     this.frame();
     return { hasBones, hasLights: this.#lights.length > 0, hasMeshes: this.#meshes.length > 0 };
   }
@@ -187,8 +221,11 @@ export class Stage {
   setView(changes) {
     Object.assign(this.#view, changes);
     const { mode, grid, skeleton, doubleSided, fileLights, autoRotate } = this.#view;
-    const override = { solid: this.#clay, normals: this.#normals, wireframe: this.#wire }[mode];
+    const overrides = {
+      solid: this.#clay, normals: this.#normals, wireframe: this.#wire, xray: this.#xray, uv: this.#uv, weights: this.#weights,
+    };
     for (const { mesh, original } of this.#meshes) {
+      const override = mode === 'weights' && !mesh.isSkinnedMesh ? this.#clay : overrides[mode];
       const many = Array.isArray(original);
       // Keep the array shape: geometry groups are only drawn with a material array.
       mesh.material = !override || mesh.isLine ? original : many ? original.map(() => override) : override;
@@ -197,10 +234,44 @@ export class Stage {
         material.needsUpdate = true;
       }
     }
+    if ('mode' in changes) this.#paintWeights();
     for (const light of this.#lights) light.visible = fileLights;
     if (this.#grid) this.#grid.visible = grid;
     if (this.#skeleton) this.#skeleton.visible = skeleton;
     this.controls.autoRotate = autoRotate;
+  }
+
+  /** @param {import('three').Bone | null} bone null colours by every bone at once */
+  setWeightBone(bone) {
+    this.#weightBone = bone;
+    this.#paintWeights();
+  }
+
+  /** three.js reads vertex colours from `color`, so park the file's own while showing weights. */
+  #paintWeights() {
+    const showing = this.#view.mode === 'weights';
+    for (const { mesh } of this.#meshes) {
+      if (!mesh.isSkinnedMesh) continue;
+      const { geometry } = mesh;
+      const { color, ownColor, weightColor } = geometry.attributes;
+      if (showing) {
+        const colours = weightColours(mesh, this.#weightBone);
+        if (weightColor) {
+          weightColor.copy(colours);
+          weightColor.needsUpdate = true;
+        } else {
+          geometry.setAttribute('weightColor', colours);
+        }
+        if (color !== geometry.attributes.weightColor) {
+          if (color) geometry.setAttribute('ownColor', color);
+          geometry.setAttribute('color', geometry.attributes.weightColor);
+        }
+      } else if (weightColor && color === weightColor) {
+        if (ownColor) geometry.setAttribute('color', ownColor);
+        else geometry.deleteAttribute('color');
+        geometry.deleteAttribute('ownColor');
+      }
+    }
   }
 
   setTheme(theme) {
@@ -217,7 +288,8 @@ export class Stage {
 
   select(object) {
     this.#selected = object;
-    this.#highlight.visible = !!object;
+    this.#highlight.visible = !!object && !object.isBone;
+    this.#joint.visible = !!object?.isBone;
   }
 
   /** @param {import('three').AnimationClip | null} clip null shows the rest pose */

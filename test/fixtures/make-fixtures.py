@@ -78,3 +78,33 @@ for frame, angle in ((1, 0), (25, math.pi / 2), (49, 0)):
     pose.keyframe_insert("rotation_euler", frame=frame)
 bpy.context.scene.frame_end = 49
 export("arm.fbx")
+
+# A strip with rig problems: one corner has no weights, another follows five bones, one bone is unused.
+# It also has a blend shape and its own vertex colours.
+reset()
+bpy.ops.mesh.primitive_grid_add(x_subdivisions=4, y_subdivisions=4, size=4, location=(0, 0, 0))
+strip = bpy.context.object
+strip.name = "Strip"
+colours = strip.data.color_attributes.new("Colour", "BYTE_COLOR", "CORNER")
+for item in colours.data:
+    item.color = (0.1, 0.8, 0.1, 1)
+strip.shape_key_add(name="Basis")
+bulge = strip.shape_key_add(name="Bulge")
+for point in bulge.data:
+    point.co.z += 1.5
+bpy.ops.object.armature_add(location=(0, 0, 0))
+rig = bpy.context.object
+rig.name = "Rig"
+bpy.ops.object.mode_set(mode="EDIT")
+rig.data.edit_bones[0].name = "B0"
+for i in range(1, 6):
+    bone = rig.data.edit_bones.new(f"B{i}")
+    bone.head, bone.tail, bone.parent = (i * 0.5, 0, 0), (i * 0.5, 0, 1), rig.data.edit_bones["B0"]
+bpy.ops.object.mode_set(mode="OBJECT")
+everything = list(range(1, len(strip.data.vertices)))
+strip.vertex_groups.new(name="B0").add(everything, 1, "REPLACE")
+for i in range(1, 5):
+    strip.vertex_groups.new(name=f"B{i}").add([len(strip.data.vertices) - 1], 0.5, "REPLACE")
+strip.modifiers.new("Armature", "ARMATURE").object = rig
+strip.parent = rig
+export("rig-problems.fbx", bake_anim=False, add_leaf_bones=False, colors_type="LINEAR")
